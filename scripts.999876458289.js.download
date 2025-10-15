@@ -1,0 +1,193 @@
+document.addEventListener('DOMContentLoaded', function () {
+  try {
+    // Sentry demands an allowList for the sentry-trace header; this gets a good-enough value
+    const hostParts = window.location.host.split('.');
+    const tld = hostParts.slice(Math.max(0, hostParts.length - 2)).join('.');
+
+    const sentryOptions = {
+    	ignoreErrors: [
+    	  // Random plugins/extensions
+        'top.GLOBALS',
+        // See: http://blog.errorception.com/2012/03/tale-of-unfindable-js-error.html
+        'originalCreateNotification',
+        'canvas.contentDocument',
+        'MyApp_RemoveAllHighlights',
+        'http://tt.epicplay.com',
+        'Can\'t find variable: ZiteReader',
+        'jigsaw is not defined',
+        'ComboSearch is not defined',
+        'http://loading.retry.widdit.com/',
+        'atomicFindClose',
+        // Facebook borked
+        'fb_xd_fragment',
+        // ISP "optimizing" proxy - `Cache-Control: no-transform` seems to
+        // reduce this. (thanks @acdha)
+        // See http://stackoverflow.com/questions/4113268
+        'bmi_SafeAddOnload',
+        'EBCallBackMessageReceived',
+        // See https://groups.google.com/a/chromium.org/forum/#!topic/chromium-discuss/7VU0_VvC7mE
+        '_gCrWeb',
+        // See http://toolbar.conduit.com/Debveloper/HtmlAndGadget/Methods/JSInjection.aspx
+        'conduitPage',
+        // Google Search app (iOS)
+        // See: https://github.com/getsentry/raven-js/issues/756
+        'null is not an object (evaluating \'elt.parentNode\')',
+        // Dragon Web Extension from Nuance Communications
+        // See: https://forum.sentry.io/t/error-in-raven-js-plugin-setsuspendstate/481/
+        'plugin.setSuspendState is not a function',
+    	],
+    	denyUrls: [
+        // Facebook flakiness
+        /graph\.facebook\.com/i,
+        // Facebook blocked
+        /connect\.facebook\.net\/en_US\/all\.js/i,
+        // Glia config flakiness
+        /api\.glia\.com\/visitor_config/i,
+        // Woopra flakiness
+        /eatdifferent\.com\.woopra-ns\.com/i,
+        /static\.woopra\.com\/js\/woopra\.js/i,
+        // Chrome extensions
+        /^chrome(?:-extension)?:\/\//i,
+        // Cacaoweb
+        /127\.0\.0\.1:4001\/isrunning/i,
+        // Other
+        /webappstoolbarba\.texthelp\.com\//i,
+        /metrics\.itunes\.apple\.com\.edgesuite\.net\//i,
+        // Kaspersky Protection browser extension
+        /kaspersky-labs\.com/i,
+    	],
+      integrations: [
+        new Sentry.Integrations.BrowserTracing({
+          tracePropagationTargets: [new RegExp(".*\.?" + tld)],
+          beforeNavigate: context => {
+            return {
+              ...context,
+              /*
+                In the fullness of time we should use a routing library with a Sentry integration, but this will help
+                to group common Sentry transactions in the meantime. This should match the similar code in the Staff app.
+               */
+              name: location.pathname
+                .replace(/accounts\/[a-f0-9-]{36}/g, "accounts/{uuid}")
+                .replace(/statements\/[a-f0-9-]+/g, "statements/{statement_id}")
+                .replace(/application\/[a-f0-9-]{36}/g, "application/{uuid}")
+                .replace(/reset\/[A-Za-z0-9]+$/g, "reset/{uidb64}")
+                .replace(/reset\/[A-Za-z0-9]+\/set-password/g, "reset/{uidb64}/set-password")
+                .replace(/reset\/[A-Za-z0-9]+\/[A-Za-z0-9-]+/g, "reset/{uidb64}/{token}")
+                .replace(/users\/[a-f0-9-]{36}/g, "users/{uuid}")
+                .replace(/messages\/[a-f0-9-]{36}/g, "messages/{uuid}")
+                .replace(/transactions\/[a-f0-9-]{36}/g, "transactions/{uuid}")
+                .replace(/apps\/[0-9A-Za-z-]+/g, "apps/{client_id}")
+            };
+          },
+        }),
+      ],
+      tracesSampleRate: 0.05,
+      beforeSend: (event) => {
+        // https://github.com/getsentry/sentry-javascript/issues/3440#issuecomment-828834651
+        if (
+          event !== undefined &&
+          event.exception !== undefined &&
+          event.exception.values !== undefined &&
+          event.exception.values.length === 1
+        ) {
+          const e = event.exception.values[0];
+          if (
+            e.type === "UnhandledRejection" &&
+            e.value ===
+              "Non-Error promise rejection captured with value: Network Error"
+          ) {
+            return null;
+          }
+        }
+
+        if (window.location.hostname === 'localhost') {
+          return null;
+        }
+
+        return event;
+      },
+    };
+
+    const gliaUserJson = document.getElementById("glia_user");
+
+    if (!gliaUserJson || !JSON.parse(gliaUserJson.textContent || "")) {
+      sentryOptions.replaysSessionSampleRate = 0.0;
+      sentryOptions.replaysOnErrorSampleRate = 0.0;
+      sentryOptions.integrations.push(
+        new Sentry.Replay({
+          maskAllInputs: true,
+        })
+      );
+    }
+
+    const sentryConfigEl = document.getElementById("sentry-config");
+    const sentryConfig = sentryConfigEl ? JSON.parse(sentryConfigEl.textContent) : null;
+
+    Sentry.init({
+      ...sentryConfig,
+      ...sentryOptions,
+    });
+    Sentry.setTag("tenant", sentryConfig.tenant || "unknown_tenant");
+    Sentry.setTag("application", "indigo");
+  } catch (error) {
+    if (error instanceof ReferenceError) {
+      /* pass if raven.js has not been loaded */
+    } else {
+      console.error(error.message);
+    }
+  }
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+  const message = document.getElementById('browser-message');
+  /* https://github.com/ded/bowser if the browser version is not at least the one specified below, an error will show */
+  if (bowser.check({msedge: "12", firefox: "29", chrome: "38", safari: "9", opera: "18", ios: "9.2", android: "4.4", chromium: "65"}, true) === false){
+    message.classList.remove('hidden');
+    message.classList.add('error');
+  }
+  message.querySelector('.close.icon').addEventListener('click', function() {
+    message.style.display = 'none';
+  });
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+  // external links
+  if (document.getElementById('external-link-confirm')) {
+    const externalLinkConfirm = document.getElementById('external-link-confirm');
+    document.querySelectorAll('a:not(.external-link--allowed)').forEach(function(element) {
+      // ignore non-links
+      if (!element.hostname) return;
+      // ignore relative links
+      if (element.hostname === window.location.hostname) return;
+      // ignore different subdomain links
+      const trim_element_domain = element.hostname.split('.').slice(-2);
+      const trim_window_domain = window.location.hostname.split('.').slice(-2);
+      if (trim_element_domain.length > 1 &&
+        trim_element_domain.join('.') === trim_window_domain.join('.')
+      ) {
+        return;
+      }
+      // on external link clicks, display confirmation modal
+      element.addEventListener('click', function(event) {
+        event.preventDefault();
+        externalLinkConfirm.querySelector('.actions .positive')
+          .setAttribute('href', element.href);
+        externalLinkConfirm.querySelector('.actions .positive')
+          .setAttribute('rel', 'noopener');
+        externalLinkConfirm.style.display = 'block';
+      });
+    });
+  }
+
+  // only used in statement template -- remove if not needed
+  document.querySelectorAll('a.download').forEach(function(element) {
+    element.addEventListener('click', function(e) {
+      ga('send', {
+        hitType: 'event',
+        eventCategory: e.target.dataset.category || 'banking',
+        eventAction: 'download',
+        eventLabel: window.location.pathname,
+      });
+    });
+  });
+});
